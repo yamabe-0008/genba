@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>現場入力</title>
+<meta name="theme-color" content="#1f3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="現場入力">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; margin: 0; background: #eef0f3; color: #111; user-select: none; }
+  header { padding-top: max(12px, env(safe-area-inset-top)) !important; background: #1f3a5f; color: #fff; padding: 12px 14px; font-size: 20px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+  header small { font-size: 14px; font-weight: normal; opacity: .9; }
+  main { padding: 10px; max-width: 640px; margin: 0 auto; padding-bottom: 40px; }
+  h2 { font-size: 17px; margin: 14px 2px 8px; color: #333; }
+  .grid { display: grid; gap: 8px; grid-template-columns: repeat(3, 1fr); }
+  .grid.g2 { grid-template-columns: repeat(2, 1fr); }
+  .grid.g4 { grid-template-columns: repeat(4, 1fr); }
+  .b { min-height: 64px; font-size: 22px; font-weight: bold; border: 0; border-radius: 12px; background: #fff; color: #111; box-shadow: 0 2px 0 rgba(0,0,0,.15); padding: 6px; word-break: break-all; }
+  .b:active { transform: translateY(2px); box-shadow: none; }
+  .b.sm { min-height: 54px; font-size: 18px; }
+  .b.sel { background: #1f3a5f; color: #fff; }
+  .b.blue { background: #1f3a5f; color: #fff; }
+  .b.green { background: #15803d; color: #fff; }
+  .b.gray { background: #d1d5db; }
+  .b.red { background: #fee2e2; color: #991b1b; }
+  .b.wide { width: 100%; margin-top: 10px; min-height: 72px; font-size: 24px; }
+  .b:disabled { opacity: .4; }
+  .bar { background: #fff; border-radius: 12px; padding: 12px; font-size: 22px; font-weight: bold; text-align: center; margin-bottom: 8px; font-family: ui-monospace, Menlo, monospace; min-height: 56px; }
+  .bar .q { color: #aaa; }
+  .len { font-size: 44px; text-align: center; background: #fff; border-radius: 12px; padding: 8px; margin-bottom: 8px; font-weight: bold; }
+  .len small { font-size: 20px; color: #666; }
+  .item { background: #fff; border-radius: 12px; padding: 10px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .item .t { flex: 1; font-size: 18px; font-weight: bold; font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
+  .item .qty { display: flex; align-items: center; gap: 6px; }
+  .item .qty span { font-size: 22px; font-weight: bold; min-width: 34px; text-align: center; }
+  .item .b { min-height: 48px; min-width: 48px; font-size: 22px; }
+  .empty { text-align: center; color: #777; padding: 18px; background: #fff; border-radius: 12px; }
+  .msg { padding: 14px; border-radius: 10px; margin-bottom: 10px; font-size: 17px; font-weight: bold; }
+  .msg.e { background: #fee2e2; color: #991b1b; }
+  .msg.s { background: #dcfce7; color: #166534; }
+  input.txt { width: 100%; font-size: 20px; padding: 12px; border: 2px solid #ccc; border-radius: 10px; margin-top: 8px; user-select: text; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; background: #fff; border-radius: 12px; }
+  td, th { padding: 8px 6px; border-bottom: 1px solid #eee; text-align: left; }
+  .num { text-align: right; }
+  .warn { color: #b45309; font-weight: bold; }
+  .err { color: #b91c1c; font-weight: bold; }
+  .hidden { display: none !important; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+</style>
+</head>
+<body>
+<header><span id="title">現場入力</span><small id="who" onclick="askName()"></small></header>
+<main>
+  <div id="msg"></div>
+
+  <!-- ===== メイン画面 ===== -->
+  <section id="home">
+    <h2>お客様</h2>
+    <div class="grid g2" id="custBtns"></div>
+
+    <h2>使った在庫</h2>
+    <div class="grid g2" id="locBtns"></div>
+
+    <h2>ホース</h2>
+    <div id="cart"></div>
+    <div class="row">
+      <button class="b blue wide" onclick="startWizard()">＋ ホース追加</button>
+      <button class="b wide hidden" id="btnSame" onclick="addSame()">前回と<br>同じ</button>
+    </div>
+
+    <button class="b green wide" id="btnSend" onclick="check()">送信する</button>
+  </section>
+
+  <!-- ===== 名前を選ぶ ===== -->
+  <section id="nameSel" class="hidden">
+    <h2>あなたの名前は？</h2>
+    <div class="grid g2" id="nameBtns"></div>
+  </section>
+
+  <!-- ===== 名前を覚えさせる ===== -->
+  <section id="nameSave" class="hidden">
+    <h2 id="nameSaveTitle"></h2>
+    <div class="empty" style="text-align:left;line-height:1.7">
+      次から名前を聞かれないように、<b>自分専用のページ</b>に切り替えます。<br>
+      ① 下の緑のボタンを押す<br>
+      ② 開いたページで「ホーム画面に追加」をやり直す<br>
+      ③ 古いアイコンは長押しして削除
+    </div>
+    <a id="myLink" class="b green wide" style="display:flex;align-items:center;justify-content:center;text-decoration:none">自分専用ページを開く ▶</a>
+    <button class="b gray wide" onclick="showHome()">あとで</button>
+  </section>
+
+  <!-- ===== ホース追加（タップで進む） ===== -->
+  <section id="wiz" class="hidden">
+    <div class="bar" id="wbar"></div>
+    <div id="wbody"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="b gray" onclick="wBack()">◀ 戻る</button>
+      <button class="b red" onclick="showHome()">やめる</button>
+    </div>
+  </section>
+
+  <!-- ===== 送信前の確認 ===== -->
+  <section id="conf" class="hidden">
+    <h2>この内容で送信しますか？</h2>
+    <div id="confBody"></div>
+    <button class="b green wide" id="btnGo" onclick="send()">送信</button>
+    <button class="b gray wide" onclick="showHome()">戻って直す</button>
+  </section>
+</main>
+
+<script>
+/* ---------- Google（在庫帳）との通信 ---------- */
+var API = 'https://script.google.com/macros/s/AKfycbwr0XHglInvCayYMx-2cb75y_vgevhxBDiotSPlobWg5mOTxC9o7T1U18ie37xZlMIxJA/exec';
+function call(method, api, data, ok, fail) {
+  var req = method === 'GET'
+    ? fetch(API + '?api=' + api + '&name=' + encodeURIComponent(data.name || ''))
+    : fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: api, payload: data }) });
+  req.then(function (r) { return r.json(); })
+    .then(function (j) { if (j.ok) ok(j.data); else fail(new Error(j.error || 'エラー')); })
+    .catch(function () { fail(new Error('通信できませんでした。電波のある所でもう一度押してください')); });
+}
+/* 以前と同じ書き方で呼べるようにする */
+var google = { script: { run: { withSuccessHandler: function (ok) {
+  var fail = function (e) { msg(e.message); };
+  var r = {
+    withFailureHandler: function (f) { fail = f; return r; },
+    getInit: function (name) { call('GET', 'init', { name: name }, ok, fail); },
+    preview: function (p) { call('POST', 'preview', p, ok, fail); },
+    submit: function (p) { call('POST', 'submit', p, ok, fail); }
+  };
+  return r;
+} } } };
+
+function urlName() {
+  try { return (new URLSearchParams(location.search).get('name') || '').trim(); } catch (e) { return ''; }
+}
+var URL_NAME = urlName();
+var EXEC_URL = location.origin + location.pathname;
+/* ---------- 状態 ---------- */
+var D = null;          // サーバーから来たデータ
+var HOSE = {};         // type -> pressure('' 可) -> [size]
+var FIT = {};          // size -> series -> [code]
+var cart = [];
+var customer = '';
+var location_ = '';
+var name_ = '';
+var w = null;          // 追加中のホース
+var stepStack = [];
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function ls(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
+function msg(t, ok) { $('msg').innerHTML = t ? '<div class="msg ' + (ok ? 's' : 'e') + '">' + esc(t) + '</div>' : ''; if (t) window.scrollTo(0, 0); }
+function btn(label, onclick, cls) { return '<button class="b ' + (cls || '') + '" onclick="' + onclick + '">' + label + '</button>'; }
+function q(s) { return "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"; }
+
+/* ---------- 起動 ---------- */
+function init() {
+  name_ = URL_NAME || ls('genba_name') || '';
+  $('msg').innerHTML = '<div class="empty">読み込み中…</div>';
+  google.script.run.withSuccessHandler(function (d) {
+    D = d;
+    $('msg').innerHTML = '';
+    buildCatalog(d.ids, d.hoseTypes);
+    location_ = ls('genba_loc') || d.defaultLocation;
+    if (!d.locations.some(function (l) { return l.id === location_; }) && d.locations.length) location_ = d.locations[0].id;
+    if (!name_) askName(); else renderHome();
+  }).withFailureHandler(function (e) { msg('読み込みエラー：' + e.message); }).getInit(name_);
+}
+
+function buildCatalog(ids, types) {
+  var sorted = types.slice().sort(function (a, b) { return b.length - a.length; }); // PFH を PF より先に判定
+  ids.forEach(function (id) {
+    var t = null;
+    for (var i = 0; i < sorted.length; i++) if (id.indexOf(sorted[i]) === 0) { t = sorted[i]; break; }
+    if (t) {
+      var rest = id.slice(t.length);
+      var m = rest.match(/^(\d{2})?(\d{2})$/);
+      if (m) {
+        var p = m[1] || '';
+        HOSE[t] = HOSE[t] || {};
+        HOSE[t][p] = HOSE[t][p] || [];
+        if (HOSE[t][p].indexOf(m[2]) < 0) HOSE[t][p].push(m[2]);
+        return;
+      }
+    }
+    var f = id.match(/^([A-Z]{2})(\d{2})/);
+    if (f) {
+      FIT[f[2]] = FIT[f[2]] || {};
+      FIT[f[2]][f[1]] = FIT[f[2]][f[1]] || [];
+      FIT[f[2]][f[1]].push(id);
+    }
+  });
+  Object.keys(HOSE).forEach(function (t) { Object.keys(HOSE[t]).forEach(function (p) { HOSE[t][p].sort(); }); });
+  Object.keys(FIT).forEach(function (s) { Object.keys(FIT[s]).forEach(function (se) { FIT[s][se].sort(function (a, b) { return a.length - b.length || (a < b ? -1 : 1); }); }); });
+}
+
+function hideAll() { ['home','wiz','conf','nameSel','nameSave'].forEach(function (id) { $(id).classList.add('hidden'); }); }
+
+function askName() {
+  hideAll(); $('nameSel').classList.remove('hidden');
+  $('nameBtns').innerHTML = (D && D.names || []).map(function (n) {
+    return btn(esc(n), 'setName(' + q(n) + ')', n === name_ ? 'sel' : '');
+  }).join('') + btn('＋ 名前を入力', 'newName()', 'gray');
+  window.scrollTo(0, 0);
+}
+function newName() { var n = prompt('あなたの名前'); if (n && n.trim()) setName(n.trim()); }
+function setName(n) {
+  name_ = n; ls('genba_name', n);
+  if (URL_NAME === n) { showHome(); return; }
+  hideAll(); $('nameSave').classList.remove('hidden');
+  $('nameSaveTitle').textContent = n + ' さん、ありがとうございます';
+  $('myLink').href = EXEC_URL + '?name=' + encodeURIComponent(n);
+  try { history.replaceState(null, '', EXEC_URL + '?name=' + encodeURIComponent(n)); } catch (e) {}
+  window.scrollTo(0, 0);
+}
+
+/* ---------- メイン画面 ---------- */
+function showHome() { hideAll(); $('home').classList.remove('hidden'); renderHome(); window.scrollTo(0, 0); }
+function lastEntry() { return ls('genba_last') || (D && D.last) || null; }
+
+function renderHome() {
+  $('who').textContent = name_ ? name_ + ' ✎' : '名前 ✎';
+  var custs = (D.customers || []).slice(0, 7);
+  if (customer && custs.indexOf(customer) < 0) custs.unshift(customer);
+  $('custBtns').innerHTML = custs.map(function (c) {
+    return btn(esc(c), 'pickCust(' + q(c) + ')', 'sm' + (c === customer ? ' sel' : ''));
+  }).join('') + btn('＋ 新しいお客様', 'newCust()', 'sm gray');
+
+  $('locBtns').innerHTML = D.locations.map(function (l) {
+    return btn(esc(l.label), 'pickLoc(' + q(l.id) + ')', 'sm' + (l.id === location_ ? ' sel' : ''));
+  }).join('');
+
+  if (!cart.length) {
+    $('cart').innerHTML = '<div class="empty">まだホースがありません</div>';
+  } else {
+    $('cart').innerHTML = cart.map(function (e, i) {
+      return '<div class="item"><div class="t">' + esc(label(e)) + '</div>' +
+        '<div class="qty">' + btn('−', 'qty(' + i + ',-1)') + '<span>' + e.qty + '</span>' + btn('＋', 'qty(' + i + ',1)') + '</div></div>';
+    }).join('');
+  }
+  $('btnSame').classList.toggle('hidden', !lastEntry());
+  $('btnSend').disabled = !cart.length;
+}
+
+function pickCust(c) { customer = c; renderHome(); }
+function newCust() { var c = prompt('お客様名'); if (c && c.trim()) { customer = c.trim(); renderHome(); } }
+function pickLoc(id) { location_ = id; ls('genba_loc', id); renderHome(); }
+function qty(i, d) {
+  cart[i].qty += d;
+  if (cart[i].qty <= 0 && confirm('この行を消しますか？')) cart.splice(i, 1);
+  else if (cart[i].qty <= 0) cart[i].qty = 1;
+  renderHome();
+}
+function addSame() { var e = lastEntry(); if (e) { e = JSON.parse(JSON.stringify(e)); e.qty = 1; cart.push(e); renderHome(); } }
+
+function label(e) {
+  return e.type + (e.pressure || '') + '-' + e.size + ' ×' + e.length + ' ' + (e.fitA || '?') + '/' + (e.fitB || '?');
+}
+function lineText(e) {
+  return e.type + (e.pressure || '') + '-' + e.size + '*' + e.length + ' ' + e.fitA + '/' + e.fitB + ' ' + e.qty;
+}
+
+/* ---------- ホース追加ウィザード ---------- */
+function startWizard() {
+  w = { type: '', pressure: null, size: '', length: '', fitA: '', fitB: '', qty: 1, series: '' };
+  stepStack = [];
+  $('home').classList.add('hidden'); $('wiz').classList.remove('hidden');
+  go(stepType);
+}
+function go(fn) { stepStack.push(fn); fn(); window.scrollTo(0, 0); }
+function wBack() {
+  stepStack.pop();
+  if (!stepStack.length) { showHome(); return; }
+  stepStack[stepStack.length - 1]();
+}
+
+function bar(cur) {
+  var parts = [
+    w.type ? w.type + (w.pressure || '') : '<span class="q">種類</span>',
+    w.size ? '-' + w.size : '<span class="q">-サイズ</span>',
+    w.length ? ' ×' + w.length : '<span class="q"> ×長さ</span>',
+    w.fitA ? ' ' + w.fitA : '<span class="q"> 口金A</span>',
+    w.fitB ? '/' + w.fitB : '<span class="q">/口金B</span>'
+  ];
+  $('wbar').innerHTML = parts.join('') + '<div style="font-size:15px;color:#1f3a5f;margin-top:4px">' + cur + '</div>';
+}
+
+function stepType() {
+  bar('ホースの種類');
+  var types = D.hoseTypes.filter(function (t) { return HOSE[t]; });
+  $('wbody').innerHTML = '<div class="grid g2">' + types.map(function (t) {
+    return btn(t, 'setType(' + q(t) + ')', w.type === t ? 'sel' : '');
+  }).join('') + '</div>';
+}
+function setType(t) {
+  w.type = t; w.pressure = null; w.size = '';
+  var ps = Object.keys(HOSE[t]);
+  if (ps.length === 1 && ps[0] === '') { w.pressure = ''; go(stepSize); } else go(stepPressure);
+}
+
+function stepPressure() {
+  bar('耐圧');
+  var ps = Object.keys(HOSE[w.type]).filter(function (p) { return p; }).sort();
+  $('wbody').innerHTML = '<div class="grid">' + ps.map(function (p) {
+    return btn(p, 'setPressure(' + q(p) + ')', w.pressure === p ? 'sel' : '');
+  }).join('') + '</div>';
+}
+function setPressure(p) { w.pressure = p; w.size = ''; go(stepSize); }
+
+function stepSize() {
+  bar('サイズ');
+  var ss = HOSE[w.type][w.pressure || ''] || [];
+  $('wbody').innerHTML = '<div class="grid">' + ss.map(function (s) {
+    return btn(s, 'setSize(' + q(s) + ')', w.size === s ? 'sel' : '');
+  }).join('') + '</div>';
+}
+function setSize(s) { w.size = s; go(stepLength); }
+
+function stepLength() {
+  bar('長さ（mm）');
+  var quick = [300, 500, 800, 1000, 1200, 1500, 2000, 2500, 3000];
+  var keys = ['1','2','3','4','5','6','7','8','9','C','0','⌫'];
+  $('wbody').innerHTML =
+    '<div class="len" id="lenv">' + (w.length || '0') + ' <small>mm</small></div>' +
+    '<div class="grid">' + quick.map(function (n) { return btn(n, 'setLen(' + n + ')', 'sm gray'); }).join('') + '</div>' +
+    '<div class="grid" style="margin-top:8px">' + keys.map(function (k) { return btn(k, 'key(' + q(k) + ')'); }).join('') + '</div>' +
+    btn('決定 ▶', 'lenOk()', 'blue wide');
+}
+function key(k) {
+  var v = String(w.length || '');
+  if (k === 'C') v = '';
+  else if (k === '⌫') v = v.slice(0, -1);
+  else if (v.length < 5) v = (v === '0' ? '' : v) + k;
+  w.length = v;
+  $('lenv').innerHTML = (v || '0') + ' <small>mm</small>';
+}
+function setLen(n) { w.length = String(n); lenOk(); }
+function lenOk() { if (!(Number(w.length) > 0)) { alert('長さを入れてください'); return; } w.length = String(Number(w.length)); go(stepFitA); }
+
+function stepFitA() { w.series = ''; fitPicker('口金A（1つ目）', 'setFitA'); }
+function setFitA(c) { w.fitA = c; remember(c); go(stepFitB); }
+
+function stepFitB() {
+  w.series = '';
+  fitPicker('口金B（2つ目）', 'setFitB', '<button class="b green wide" style="margin:0 0 10px" onclick="setFitB(' + q(w.fitA) + ')">Aと同じ（' + esc(w.fitA) + '）</button>');
+}
+function setFitB(c) { w.fitB = c; remember(c); go(stepQty); }
+
+function remember(c) {
+  var r = ls('genba_recent') || [];
+  r = [c].concat(r.filter(function (x) { return x !== c; })).slice(0, 30);
+  ls('genba_recent', r);
+}
+
+/* 口金を選ぶ：よく使う → シリーズ → 品番 */
+function fitPicker(title, setter, extra) {
+  bar(title);
+  var bySeries = FIT[w.size] || {};
+  var all = [];
+  Object.keys(bySeries).forEach(function (s) { all = all.concat(bySeries[s]); });
+  var favs = (ls('genba_recent') || []).concat(D.recent || [], D.popular || []).filter(function (c, i, a) {
+    return a.indexOf(c) === i && all.indexOf(c) >= 0;
+  }).slice(0, 9);
+
+  var h = extra || '';
+  if (!w.series) {
+    if (favs.length) {
+      h += '<h2>よく使う</h2><div class="grid">' + favs.map(function (c) { return btn(esc(c), setter + '(' + q(c) + ')', 'sm'); }).join('') + '</div>';
+    }
+    h += '<h2>シリーズ（サイズ' + esc(w.size) + '）</h2><div class="grid g4">' + Object.keys(bySeries).sort().map(function (s) {
+      return btn(esc(s), 'pickSeries(' + q(s) + ',' + q(title) + ',' + q(setter) + ')', 'gray');
+    }).join('') + '</div>';
+    if (!Object.keys(bySeries).length) h += '<div class="empty">サイズ' + esc(w.size) + 'の口金が在庫帳にありません</div>';
+  } else {
+    h += '<h2>' + esc(w.series) + esc(w.size) + ' の品番</h2><div class="grid">' + bySeries[w.series].map(function (c) {
+      return btn(esc(c.slice(4)) || esc(c), setter + '(' + q(c) + ')', 'sm');
+    }).join('') + '</div>' + btn('◀ シリーズに戻る', 'pickSeries(\'\',' + q(title) + ',' + q(setter) + ')', 'gray wide');
+  }
+  $('wbody').innerHTML = h;
+}
+function pickSeries(s, title, setter) { w.series = s; fitPicker(title, setter, setter === 'setFitB' ? '<button class="b green wide" style="margin:0 0 10px" onclick="setFitB(' + q(w.fitA) + ')">Aと同じ（' + esc(w.fitA) + '）</button>' : ''); window.scrollTo(0, 0); }
+
+function stepQty() {
+  bar('本数');
+  $('wbody').innerHTML =
+    '<div class="len" id="qv">' + w.qty + ' <small>本</small></div>' +
+    '<div class="grid">' + btn('−', 'wq(-1)', 'gray') + btn('1', 'w.qty=1;wq(0)', 'gray') + btn('＋', 'wq(1)', 'gray') + '</div>' +
+    btn('✔ 追加する', 'addToCart()', 'green wide');
+}
+function wq(d) { w.qty = Math.max(1, w.qty + d); $('qv').innerHTML = w.qty + ' <small>本</small>'; }
+
+function addToCart() {
+  var e = { type: w.type, pressure: w.pressure || '', size: w.size, length: w.length, fitA: w.fitA, fitB: w.fitB, qty: w.qty };
+  cart.push(e);
+  ls('genba_last', e); D.last = e;
+  showHome();
+}
+
+/* ---------- 送信 ---------- */
+function payload() {
+  return { name: name_, customer: customer, memo: '', location: location_, text: cart.map(lineText).join('\n') };
+}
+
+function check() {
+  msg('');
+  if (!name_) { askName(); if (!name_) return; }
+  if (!customer) { msg('お客様を選んでください'); return; }
+  if (!cart.length) return;
+  $('btnSend').disabled = true;
+  google.script.run.withSuccessHandler(function (r) {
+    $('btnSend').disabled = false;
+    var ok = true;
+    var h = '<table><tr><td>お客様</td><td><b>' + esc(customer) + '</b></td></tr>' +
+      '<tr><td>在庫</td><td><b>' + esc((D.locations.filter(function (l) { return l.id === location_; })[0] || {}).label) + '</b></td></tr></table>';
+    h += '<h2>在庫から引く数</h2><table><tr><th>品目</th><th class="num">使用</th><th class="num">残り</th></tr>';
+    r.items.forEach(function (it) {
+      if (!it.exists) { ok = false; h += '<tr><td class="err">' + esc(it.id) + '</td><td colspan="2" class="err">在庫帳にない</td></tr>'; return; }
+      h += '<tr><td>' + esc(it.id) + '</td><td class="num">' + it.use + it.unit + '</td><td class="num' + (it.after < 0 ? ' warn' : '') + '">' + it.after + it.unit + (it.after < 0 ? '⚠' : '') + '</td></tr>';
+    });
+    h += '</table>';
+    r.parsed.forEach(function (p) { if (!p.ok) { ok = false; h += '<p class="err">✕ ' + esc(p.raw) + '</p>'; } });
+    $('confBody').innerHTML = h;
+    $('btnGo').disabled = !ok;
+    $('home').classList.add('hidden'); $('conf').classList.remove('hidden');
+    window.scrollTo(0, 0);
+  }).withFailureHandler(function (e) { $('btnSend').disabled = false; msg('エラー：' + e.message); }).preview(payload());
+}
+
+function send() {
+  $('btnGo').disabled = true;
+  google.script.run.withSuccessHandler(function (r) {
+    cart = [];
+    if (D.customers.indexOf(customer) < 0) D.customers.unshift(customer);
+    showHome();
+    msg('✔ 送信しました（' + r.count + '行）在庫帳も更新済み', true);
+  }).withFailureHandler(function (e) { $('btnGo').disabled = false; msg('送信エラー：' + e.message); showHome(); }).submit(payload());
+}
+
+init();
+</script>
+</body>
+</html>
