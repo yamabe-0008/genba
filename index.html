@@ -77,6 +77,15 @@
     </div>
 
     <button class="b green wide" id="btnSend" onclick="check()">送信する</button>
+    <button class="b gray wide" style="min-height:56px;font-size:18px;margin-top:22px" onclick="showRecent()">↩ 送信した内容を取り消す</button>
+  </section>
+
+  <!-- ===== 取り消し ===== -->
+  <section id="recent" class="hidden">
+    <h2>取り消す行を押してください</h2>
+    <div class="empty" style="margin-bottom:8px;font-size:14px">取り消すと在庫が元に戻ります。直したい時は、取り消してから入れ直してください。</div>
+    <div id="recentList"></div>
+    <button class="b gray wide" onclick="showHome()">◀ 戻る</button>
   </section>
 
   <!-- ===== 名前を選ぶ ===== -->
@@ -135,7 +144,9 @@ var google = { script: { run: { withSuccessHandler: function (ok) {
     withFailureHandler: function (f) { fail = f; return r; },
     getInit: function (name) { call('GET', 'init', { name: name }, ok, fail); },
     preview: function (p) { call('POST', 'preview', p, ok, fail); },
-    submit: function (p) { call('POST', 'submit', p, ok, fail); }
+    submit: function (p) { call('POST', 'submit', p, ok, fail); },
+    getRecent: function (name) { call('GET', 'recent', { name: name }, ok, fail); },
+    cancel: function (p) { call('POST', 'cancel', p, ok, fail); }
   };
   return r;
 } } } };
@@ -204,7 +215,7 @@ function buildCatalog(ids, types) {
   Object.keys(FIT).forEach(function (s) { Object.keys(FIT[s]).forEach(function (se) { FIT[s][se].sort(function (a, b) { return a.length - b.length || (a < b ? -1 : 1); }); }); });
 }
 
-function hideAll() { ['home','wiz','conf','nameSel','nameSave'].forEach(function (id) { $(id).classList.add('hidden'); }); }
+function hideAll() { ['home','wiz','conf','nameSel','nameSave','recent'].forEach(function (id) { $(id).classList.add('hidden'); }); }
 
 function askName() {
   hideAll(); $('nameSel').classList.remove('hidden');
@@ -444,6 +455,34 @@ function send() {
     showHome();
     msg('✔ 送信しました（' + r.count + '行）在庫帳も更新済み', true);
   }).withFailureHandler(function (e) { $('btnGo').disabled = false; msg('送信エラー：' + e.message); showHome(); }).submit(payload());
+}
+
+/* ---------- 取り消し ---------- */
+var RECENT = [];
+function showRecent() {
+  msg('');
+  hideAll(); $('recent').classList.remove('hidden');
+  $('recentList').innerHTML = '<div class="empty">読み込み中…</div>';
+  google.script.run.withSuccessHandler(function (rows) {
+    RECENT = rows || [];
+    if (!RECENT.length) { $('recentList').innerHTML = '<div class="empty">取り消せる送信はありません</div>'; return; }
+    var locName = function (id) { var l = D.locations.filter(function (x) { return x.id === id; })[0]; return l ? l.label : id; };
+    $('recentList').innerHTML = RECENT.map(function (r, i) {
+      return '<button class="b wide" style="text-align:left;font-size:17px;min-height:64px;margin-top:8px" onclick="cancelRow(' + i + ')">' +
+        '<div style="font-size:13px;color:#666;font-weight:normal">' + esc(r.time) + '　' + esc(r.customer) + '　' + esc(locName(r.location)) + '</div>' +
+        esc(r.label) + '　×' + r.qty + '本</button>';
+    }).join('');
+  }).withFailureHandler(function (e) { $('recentList').innerHTML = '<div class="msg e">' + esc(e.message) + '</div>'; }).getRecent(name_);
+}
+function cancelRow(i) {
+  var r = RECENT[i]; if (!r) return;
+  if (!confirm('この送信を取り消しますか？\n\n' + r.customer + '\n' + r.label + ' ×' + r.qty + '本\n\n在庫が元に戻ります。')) return;
+  $('recentList').innerHTML = '<div class="empty">取り消し中…</div>';
+  google.script.run.withSuccessHandler(function () {
+    D.last = null; try { localStorage.removeItem('genba_last'); } catch (e) {}
+    showRecent();
+    msg('↩ 取り消しました。在庫を元に戻しました', true);
+  }).withFailureHandler(function (e) { msg('取り消しできませんでした：' + e.message); showRecent(); }).cancel({ name: name_, ids: [r.id] });
 }
 
 init();
