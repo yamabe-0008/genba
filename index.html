@@ -54,6 +54,10 @@
   .hidden { display: none !important; }
   .row { display: flex; gap: 8px; }
   .row > * { flex: 1; }
+  .labor { background: #fff; border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .labor .n { flex: 1; font-size: 18px; font-weight: bold; }
+  .labor .v { font-size: 26px; font-weight: bold; min-width: 78px; text-align: center; }
+  .labor .b { min-height: 56px; min-width: 64px; font-size: 26px; }
 </style>
 </head>
 <body>
@@ -75,6 +79,9 @@
       <button class="b blue wide" onclick="startWizard()">＋ ホース追加</button>
       <button class="b wide hidden" id="btnSame" onclick="addSame()">前回と<br>同じ</button>
     </div>
+
+    <h2>作業時間</h2>
+    <div id="laborBox"></div>
 
     <button class="b green wide" id="btnSend" onclick="check()">送信する</button>
     <button class="b gray wide" style="min-height:56px;font-size:18px;margin-top:22px" onclick="showRecent()">↩ 送信した内容を取り消す</button>
@@ -166,6 +173,10 @@ var location_ = '';
 var name_ = '';
 var w = null;          // 追加中のホース
 var stepStack = [];
+var LABOR = [{ key: 'koutin', name: '取替工賃' }, { key: 'shutcho', name: '現場出張費' }];
+var labor = { koutin: 0, shutcho: 0 };
+function laborStep(k, d) { labor[k] = Math.min(20, Math.max(0, Math.round((labor[k] + d) * 2) / 2)); renderHome(); }
+function hasLabor() { return LABOR.some(function (l) { return labor[l.key] > 0; }); }
 
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -259,8 +270,12 @@ function renderHome() {
         '<div class="qty">' + btn('−', 'qty(' + i + ',-1)') + '<span>' + e.qty + '</span>' + btn('＋', 'qty(' + i + ',1)') + '</div></div>';
     }).join('');
   }
+  $('laborBox').innerHTML = LABOR.map(function (l) {
+    return '<div class="labor"><div class="n">' + l.name + '</div>' + btn('−', 'laborStep(' + q(l.key) + ',-0.5)', 'gray') +
+      '<div class="v">' + labor[l.key] + '<small style="font-size:16px">H</small></div>' + btn('＋', 'laborStep(' + q(l.key) + ',0.5)', 'gray') + '</div>';
+  }).join('');
   $('btnSame').classList.toggle('hidden', !lastEntry());
-  $('btnSend').disabled = !cart.length;
+  $('btnSend').disabled = !cart.length && !hasLabor();
 }
 
 function pickCust(c) { customer = c; renderHome(); }
@@ -419,14 +434,14 @@ function addToCart() {
 
 /* ---------- 送信 ---------- */
 function payload() {
-  return { name: name_, customer: customer, memo: '', location: location_, text: cart.map(lineText).join('\n') };
+  return { name: name_, customer: customer, memo: '', location: location_, text: cart.map(lineText).join('\n'), labor: { koutin: labor.koutin, shutcho: labor.shutcho } };
 }
 
 function check() {
   msg('');
   if (!name_) { askName(); if (!name_) return; }
   if (!customer) { msg('お客様を選んでください'); return; }
-  if (!cart.length) return;
+  if (!cart.length && !hasLabor()) return;
   $('btnSend').disabled = true;
   google.script.run.withSuccessHandler(function (r) {
     $('btnSend').disabled = false;
@@ -439,6 +454,11 @@ function check() {
       h += '<tr><td>' + esc(it.id) + '</td><td class="num">' + it.use + it.unit + '</td><td class="num' + (it.after < 0 ? ' warn' : '') + '">' + it.after + it.unit + (it.after < 0 ? '⚠' : '') + '</td></tr>';
     });
     h += '</table>';
+    if (hasLabor()) {
+      h += '<h2>作業時間</h2><table>' + LABOR.filter(function (l) { return labor[l.key] > 0; }).map(function (l) {
+        return '<tr><td>' + l.name + '</td><td class="num"><b>' + labor[l.key] + 'H</b></td></tr>';
+      }).join('') + '</table>';
+    }
     r.parsed.forEach(function (p) { if (!p.ok) { ok = false; h += '<p class="err">✕ ' + esc(p.raw) + '</p>'; } });
     $('confBody').innerHTML = h;
     $('btnGo').disabled = !ok;
@@ -450,7 +470,7 @@ function check() {
 function send() {
   $('btnGo').disabled = true;
   google.script.run.withSuccessHandler(function (r) {
-    cart = [];
+    cart = []; labor = { koutin: 0, shutcho: 0 };
     if (D.customers.indexOf(customer) < 0) D.customers.unshift(customer);
     showHome();
     msg('✔ 送信しました（' + r.count + '行）在庫帳も更新済み', true);
@@ -470,13 +490,13 @@ function showRecent() {
     $('recentList').innerHTML = RECENT.map(function (r, i) {
       return '<button class="b wide" style="text-align:left;font-size:17px;min-height:64px;margin-top:8px" onclick="cancelRow(' + i + ')">' +
         '<div style="font-size:13px;color:#666;font-weight:normal">' + esc(r.time) + '　' + esc(r.customer) + '　' + esc(locName(r.location)) + '</div>' +
-        esc(r.label) + '　×' + r.qty + '本</button>';
+        esc(r.label) + (r.unit ? '　×' + r.qty + r.unit : '') + '</button>';
     }).join('');
   }).withFailureHandler(function (e) { $('recentList').innerHTML = '<div class="msg e">' + esc(e.message) + '</div>'; }).getRecent(name_);
 }
 function cancelRow(i) {
   var r = RECENT[i]; if (!r) return;
-  if (!confirm('この送信を取り消しますか？\n\n' + r.customer + '\n' + r.label + ' ×' + r.qty + '本\n\n在庫が元に戻ります。')) return;
+  if (!confirm('この送信を取り消しますか？\n\n' + r.customer + '\n' + r.label + (r.unit ? ' ×' + r.qty + r.unit : '') + '\n\n在庫が元に戻ります。')) return;
   $('recentList').innerHTML = '<div class="empty">取り消し中…</div>';
   google.script.run.withSuccessHandler(function () {
     D.last = null; try { localStorage.removeItem('genba_last'); } catch (e) {}
