@@ -45,6 +45,14 @@
   .msg { padding: 14px; border-radius: 10px; margin-bottom: 10px; font-size: 17px; font-weight: bold; }
   .msg.e { background: #fee2e2; color: #991b1b; }
   .msg.s { background: #dcfce7; color: #166534; }
+  .fsearch { position: sticky; top: 0; z-index: 5; background: #eef0f3; padding: 4px 0 8px; }
+  .fsearch input { width: 100%; font-size: 24px; font-weight: bold; padding: 14px; border: 3px solid #1f3a5f; border-radius: 12px; text-transform: uppercase; user-select: text; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+  .chip { min-height: 48px; min-width: 56px; font-size: 20px; font-weight: bold; border: 0; border-radius: 24px; background: #e5e7eb; padding: 0 14px; }
+  .chip.on { background: #1f3a5f; color: #fff; }
+  .flist { display: grid; gap: 8px; grid-template-columns: repeat(2, 1fr); }
+  .flist .b { min-height: 56px; font-size: 19px; }
+  .hint { color: #555; font-size: 15px; margin: 6px 0; }
   input.txt { width: 100%; font-size: 20px; padding: 12px; border: 2px solid #ccc; border-radius: 10px; margin-top: 8px; user-select: text; }
   table { width: 100%; border-collapse: collapse; font-size: 16px; background: #fff; border-radius: 12px; }
   td, th { padding: 8px 6px; border-bottom: 1px solid #eee; text-align: left; }
@@ -166,7 +174,8 @@ var EXEC_URL = location.origin + location.pathname;
 /* ---------- 状態 ---------- */
 var D = null;          // サーバーから来たデータ
 var HOSE = {};         // type -> pressure('' 可) -> [size]
-var FIT = {};          // size -> series -> [code]
+var FITS = [];         // 口金の一覧 {id, name, cat, size, key}
+var NAME = {};         // id -> 品名（在庫帳の表示名）
 var cart = [];
 var customer = '';
 var location_ = '';
@@ -215,15 +224,33 @@ function buildCatalog(ids, types) {
         return;
       }
     }
-    var f = id.match(/^([A-Z]{2})(\d{2})/);
-    if (f) {
-      FIT[f[2]] = FIT[f[2]] || {};
-      FIT[f[2]][f[1]] = FIT[f[2]][f[1]] || [];
-      FIT[f[2]][f[1]].push(id);
-    }
   });
+  buildFits(D.items || ids.map(function (id) { return [id, id, '']; }), types);
   Object.keys(HOSE).forEach(function (t) { Object.keys(HOSE[t]).forEach(function (p) { HOSE[t][p].sort(); }); });
-  Object.keys(FIT).forEach(function (s) { Object.keys(FIT[s]).forEach(function (se) { FIT[s][se].sort(function (a, b) { return a.length - b.length || (a < b ? -1 : 1); }); }); });
+}
+
+/* 文字をそろえる（全角→半角・大文字・空白なし） */
+function nkey(s) {
+  return String(s || '').replace(/[！-～]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+    .toUpperCase().replace(/[\s　]/g, '');
+}
+function nm(id) { return NAME[id] || id; }
+
+/* 在庫帳の品目から口金（ホース以外）を全部集める */
+function buildFits(items, types) {
+  var rank = {};
+  (D.popular || []).forEach(function (c, i) { rank[c] = i + 1; });
+  items.forEach(function (r) {
+    var id = String(r[0]), name = String(r[1] || r[0]), cat = nkey(r[2]);
+    NAME[id] = name;
+    if (types.indexOf(cat) >= 0) return;                       // ホース
+    if (types.some(function (t) { return new RegExp('^' + t + '(\\d{2})?\\d{2}$').test(id); })) return;
+    var key = nkey(name);
+    var m = cat.match(/^([A-Z]+)(\d{2})$/) || key.match(/^([A-Z]{2})(\d{2})/);
+    if (!m) { var c = key.match(/^([A-Z]+)/); m = [null, c ? c[1] : 'その他', '']; }
+    FITS.push({ id: id, name: name, ser: m[1], size: m[2], cat: m[1] + m[2], key: key, rank: rank[id] || 9999 });
+  });
+  FITS.sort(function (a, b) { return a.rank - b.rank || a.key.length - b.key.length || (a.key < b.key ? -1 : 1); });
 }
 
 function hideAll() { ['home','wiz','conf','nameSel','nameSave','recent'].forEach(function (id) { $(id).classList.add('hidden'); }); }
@@ -290,7 +317,7 @@ function qty(i, d) {
 function addSame() { var e = lastEntry(); if (e) { e = JSON.parse(JSON.stringify(e)); e.qty = 1; cart.push(e); renderHome(); } }
 
 function label(e) {
-  return e.type + (e.pressure || '') + '-' + e.size + ' ×' + e.length + ' ' + (e.fitA || '?') + '/' + (e.fitB || '?');
+  return e.type + (e.pressure || '') + '-' + e.size + ' ×' + e.length + ' ' + (e.fitA ? nm(e.fitA) : '?') + '/' + (e.fitB ? nm(e.fitB) : '?');
 }
 function lineText(e) {
   return e.type + (e.pressure || '') + '-' + e.size + '*' + e.length + ' ' + e.fitA + '/' + e.fitB + ' ' + e.qty;
@@ -298,7 +325,7 @@ function lineText(e) {
 
 /* ---------- ホース追加ウィザード ---------- */
 function startWizard() {
-  w = { type: '', pressure: null, size: '', length: '', fitA: '', fitB: '', qty: 1, series: '' };
+  w = { type: '', pressure: null, size: '', length: '', fitA: '', fitB: '', qty: 1, series: '', fq: '', fsub: '', allSz: false };
   stepStack = [];
   $('home').classList.add('hidden'); $('wiz').classList.remove('hidden');
   go(stepType);
@@ -315,8 +342,8 @@ function bar(cur) {
     w.type ? w.type + (w.pressure || '') : '<span class="q">種類</span>',
     w.size ? '-' + w.size : '<span class="q">-サイズ</span>',
     w.length ? ' ×' + w.length : '<span class="q"> ×長さ</span>',
-    w.fitA ? ' ' + w.fitA : '<span class="q"> 口金A</span>',
-    w.fitB ? '/' + w.fitB : '<span class="q">/口金B</span>'
+    w.fitA ? ' ' + esc(nm(w.fitA)) : '<span class="q"> 口金A</span>',
+    w.fitB ? '/' + esc(nm(w.fitB)) : '<span class="q">/口金B</span>'
   ];
   $('wbar').innerHTML = parts.join('') + '<div style="font-size:15px;color:#1f3a5f;margin-top:4px">' + cur + '</div>';
 }
@@ -373,13 +400,11 @@ function key(k) {
 function setLen(n) { w.length = String(n); lenOk(); }
 function lenOk() { if (!(Number(w.length) > 0)) { alert('長さを入れてください'); return; } w.length = String(Number(w.length)); go(stepFitA); }
 
-function stepFitA() { w.series = ''; fitPicker('口金A（1つ目）', 'setFitA'); }
+function stepFitA() { fitReset(); fitPicker('口金A（1つ目）', 'setFitA'); }
+function fitReset() { w.series = ''; w.fq = ''; w.fsub = ''; w.allSz = false; }
 function setFitA(c) { w.fitA = c; remember(c); go(stepFitB); }
 
-function stepFitB() {
-  w.series = '';
-  fitPicker('口金B（2つ目）', 'setFitB', '<button class="b green wide" style="margin:0 0 10px" onclick="setFitB(' + q(w.fitA) + ')">Aと同じ（' + esc(w.fitA) + '）</button>');
-}
+function stepFitB() { fitReset(); fitPicker('口金B（2つ目）', 'setFitB'); }
 function setFitB(c) { w.fitB = c; remember(c); go(stepQty); }
 
 function remember(c) {
@@ -388,33 +413,87 @@ function remember(c) {
   ls('genba_recent', r);
 }
 
-/* 口金を選ぶ：よく使う → シリーズ → 品番 */
-function fitPicker(title, setter, extra) {
+/* 口金を選ぶ：検索 ／ よく使う ／ シリーズ → 絞り込み → 品番 */
+var FP = {};   // 今の口金画面（title, setter）
+function fitPicker(title, setter) {
+  FP = { title: title, setter: setter };
   bar(title);
-  var bySeries = FIT[w.size] || {};
-  var all = [];
-  Object.keys(bySeries).forEach(function (s) { all = all.concat(bySeries[s]); });
-  var favs = (ls('genba_recent') || []).concat(D.recent || [], D.popular || []).filter(function (c, i, a) {
-    return a.indexOf(c) === i && all.indexOf(c) >= 0;
-  }).slice(0, 9);
-
-  var h = extra || '';
-  if (!w.series) {
-    if (favs.length) {
-      h += '<h2>よく使う</h2><div class="grid">' + favs.map(function (c) { return btn(esc(c), setter + '(' + q(c) + ')', 'sm'); }).join('') + '</div>';
-    }
-    h += '<h2>シリーズ（サイズ' + esc(w.size) + '）</h2><div class="grid g4">' + Object.keys(bySeries).sort().map(function (s) {
-      return btn(esc(s), 'pickSeries(' + q(s) + ',' + q(title) + ',' + q(setter) + ')', 'gray');
-    }).join('') + '</div>';
-    if (!Object.keys(bySeries).length) h += '<div class="empty">サイズ' + esc(w.size) + 'の口金が在庫帳にありません</div>';
-  } else {
-    h += '<h2>' + esc(w.series) + esc(w.size) + ' の品番</h2><div class="grid">' + bySeries[w.series].map(function (c) {
-      return btn(esc(c.slice(4)) || esc(c), setter + '(' + q(c) + ')', 'sm');
-    }).join('') + '</div>' + btn('◀ シリーズに戻る', 'pickSeries(\'\',' + q(title) + ',' + q(setter) + ')', 'gray wide');
+  var h = '';
+  if (setter === 'setFitB' && w.fitA) {
+    h += '<button class="b green wide" style="margin:0 0 10px" onclick="setFitB(' + q(w.fitA) + ')">Aと同じ（' + esc(nm(w.fitA)) + '）</button>';
   }
+  h += '<div class="fsearch"><input id="fq" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false"' +
+       ' placeholder="🔍 品番の一部（例 06C・LS06）" value="' + esc(w.fq) + '" oninput="w.fq=this.value;fitBody()"></div>';
+  h += '<div id="fbody"></div>';
   $('wbody').innerHTML = h;
+  fitBody();
 }
-function pickSeries(s, title, setter) { w.series = s; fitPicker(title, setter, setter === 'setFitB' ? '<button class="b green wide" style="margin:0 0 10px" onclick="setFitB(' + q(w.fitA) + ')">Aと同じ（' + esc(w.fitA) + '）</button>' : ''); window.scrollTo(0, 0); }
+function fitBtn(f) {
+  return '<button class="b sm" onclick="' + FP.setter + '(' + q(f.id) + ')">' + esc(f.name) + '</button>';
+}
+function fitList(list, max) {
+  max = max || 80;
+  var h = '<div class="flist">' + list.slice(0, max).map(fitBtn).join('') + '</div>';
+  if (list.length > max) h += '<div class="hint">ほかに ' + (list.length - max) + ' 件あります。文字を足して絞り込んでください。</div>';
+  return h;
+}
+/* 品番の4文字目より後ろの頭（C, F, Q, S… または 2桁の数字）でグループ分け */
+function subOf(f) {
+  var r = f.key.indexOf(f.cat) === 0 ? f.key.slice(f.cat.length) : f.key;
+  var m = r.match(/^\d{2}/);
+  return m ? m[0] : (r.charAt(0) || '−');
+}
+function fitBody() {
+  var h = '';
+  var qy = nkey(w.fq);
+  if (qy) {
+    // 検索：同じサイズの口金を先に出す
+    var hit = FITS.filter(function (f) { return f.key.indexOf(qy) >= 0 || f.id.indexOf(qy) >= 0; });
+    var same = hit.filter(function (f) { return f.size === w.size; });
+    var other = hit.filter(function (f) { return f.size !== w.size; });
+    if (!hit.length) h += '<div class="empty">「' + esc(w.fq) + '」の口金は在庫帳にありません</div>';
+    if (same.length) h += '<h2>サイズ' + esc(w.size) + '（' + same.length + '件）</h2>' + fitList(same);
+    if (other.length) h += '<h2>ほかのサイズ（' + other.length + '件）</h2>' + fitList(other, 40);
+    h += btn('✕ 検索をやめる', 'w.fq=\'\';fitPicker(FP.title,FP.setter)', 'gray wide');
+  } else if (!w.series) {
+    var mine = FITS.filter(function (f) { return f.size === w.size; });
+    var favIds = (ls('genba_recent') || []).concat(D.recent || [], D.popular || []);
+    var favs = favIds.filter(function (c, i, a) { return a.indexOf(c) === i; })
+      .map(function (c) { return FITS.filter(function (f) { return f.id === c; })[0]; })
+      .filter(function (f) { return f && f.size === w.size; }).slice(0, 8);
+    if (favs.length) h += '<h2>よく使う</h2>' + fitList(favs);
+    var cats = {};
+    (w.allSz ? FITS : mine).forEach(function (f) { cats[f.cat] = (cats[f.cat] || 0) + 1; });
+    var keys = Object.keys(cats).sort(function (a, b) {
+      var sa = a.slice(-2) === w.size ? 0 : 1, sb = b.slice(-2) === w.size ? 0 : 1;
+      return sa - sb || (a < b ? -1 : 1);
+    });
+    h += '<h2>' + (w.allSz ? 'すべての口金' : 'サイズ' + esc(w.size) + 'の口金') + '</h2>';
+    if (!keys.length) h += '<div class="empty">サイズ' + esc(w.size) + 'の口金が在庫帳にありません</div>';
+    h += '<div class="grid">' + keys.map(function (c) {
+      return '<button class="b gray" onclick="pickSeries(' + q(c) + ')">' + esc(c) + '<br><small style="font-weight:normal;font-size:13px">' + cats[c] + '種類</small></button>';
+    }).join('') + '</div>';
+    h += btn(w.allSz ? 'サイズ' + esc(w.size) + 'だけにする' : 'ほかのサイズの口金も出す', 'w.allSz=!w.allSz;fitBody()', 'gray wide');
+  } else {
+    var inSer = FITS.filter(function (f) { return f.cat === w.series; });
+    var groups = {};
+    inSer.forEach(function (f) { var g = subOf(f); groups[g] = (groups[g] || 0) + 1; });
+    var gk = Object.keys(groups).sort();
+    h += '<h2>' + esc(w.series) + '（' + inSer.length + '種類）</h2>';
+    if (gk.length > 1 && inSer.length > 10) {
+      h += '<div class="hint">' + esc(w.series) + ' の次の文字で絞り込み</div><div class="chips">' +
+        '<button class="chip' + (w.fsub ? '' : ' on') + '" onclick="w.fsub=\'\';fitBody()">全部</button>' +
+        gk.map(function (g) {
+          return '<button class="chip' + (w.fsub === g ? ' on' : '') + '" onclick="w.fsub=' + q(g) + ';fitBody()">' + esc(g) + '</button>';
+        }).join('') + '</div>';
+    }
+    var list = w.fsub ? inSer.filter(function (f) { return subOf(f) === w.fsub; }) : inSer;
+    h += fitList(list, 120);
+    h += btn('◀ シリーズに戻る', 'pickSeries(\'\')', 'gray wide');
+  }
+  $('fbody').innerHTML = h;
+}
+function pickSeries(s) { w.series = s; w.fsub = ''; fitBody(); window.scrollTo(0, 0); }
 
 function stepQty() {
   bar('本数');
@@ -450,8 +529,8 @@ function check() {
       '<tr><td>在庫</td><td><b>' + esc((D.locations.filter(function (l) { return l.id === location_; })[0] || {}).label) + '</b></td></tr></table>';
     h += '<h2>在庫から引く数</h2><table><tr><th>品目</th><th class="num">使用</th><th class="num">残り</th></tr>';
     r.items.forEach(function (it) {
-      if (!it.exists) { ok = false; h += '<tr><td class="err">' + esc(it.id) + '</td><td colspan="2" class="err">在庫帳にない</td></tr>'; return; }
-      h += '<tr><td>' + esc(it.id) + '</td><td class="num">' + it.use + it.unit + '</td><td class="num' + (it.after < 0 ? ' warn' : '') + '">' + it.after + it.unit + (it.after < 0 ? '⚠' : '') + '</td></tr>';
+      if (!it.exists) { ok = false; h += '<tr><td class="err">' + esc(nm(it.id)) + '</td><td colspan="2" class="err">在庫帳にない</td></tr>'; return; }
+      h += '<tr><td>' + esc(nm(it.id)) + '</td><td class="num">' + it.use + it.unit + '</td><td class="num' + (it.after < 0 ? ' warn' : '') + '">' + it.after + it.unit + (it.after < 0 ? '⚠' : '') + '</td></tr>';
     });
     h += '</table>';
     if (hasLabor()) {
