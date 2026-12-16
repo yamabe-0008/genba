@@ -246,8 +246,8 @@ function buildFits(items, types) {
     if (types.indexOf(cat) >= 0) return;                       // ホース
     if (types.some(function (t) { return new RegExp('^' + t + '(\\d{2})?\\d{2}$').test(id); })) return;
     var key = nkey(name);
-    var m = cat.match(/^([A-Z]+)(\d{2})$/) || key.match(/^([A-Z]{2})(\d{2})/);
-    if (!m) { var c = key.match(/^([A-Z]+)/); m = [null, c ? c[1] : 'その他', '']; }
+    var m = cat.match(/^(\d*[A-Z]+)(\d{2})$/) || key.match(/^(\d*[A-Z]{2})(\d{2})/);
+    if (!m) { var c = key.match(/^(\d*[A-Z]+)/); m = [null, c ? c[1] : 'その他', '']; }
     FITS.push({ id: id, name: name, ser: m[1], size: m[2], cat: m[1] + m[2], key: key, rank: rank[id] || 9999 });
   });
   FITS.sort(function (a, b) { return a.rank - b.rank || a.key.length - b.key.length || (a.key < b.key ? -1 : 1); });
