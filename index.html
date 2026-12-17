@@ -98,6 +98,9 @@
       <button class="b wide hidden" id="btnSame" onclick="addSame()">前回と<br>同じ</button>
     </div>
 
+    <h2>作動油（ℓ）</h2>
+    <div id="oilBox"></div>
+
     <h2>作業時間</h2>
     <div id="laborBox"></div>
 
@@ -194,6 +197,17 @@ var w = null;          // 追加中のホース
 var stepStack = [];
 var LABOR = [{ key: 'koutin', name: '取替工賃' }, { key: 'shutcho', name: '現場出張費' }];
 var labor = { koutin: 0, shutcho: 0 };
+var OILS = [{ key: '10', name: '作動油 10番' }, { key: '46', name: '作動油 46番' }];
+var oil = { '10': 0, '46': 0 };
+function oilStep(k, d) { oil[k] = Math.min(400, Math.max(0, Math.round((oil[k] + d) * 10) / 10)); renderHome(); }
+function oilInput(k) {
+  var v = prompt(OILS.filter(function (o) { return o.key === k; })[0].name + ' は何ℓ？', oil[k] || '');
+  if (v == null) return;
+  v = Number(String(v).replace(/[０-９．]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }));
+  if (isNaN(v) || v < 0 || v > 400) { alert('0〜400の数字で入れてください'); return; }
+  oil[k] = Math.round(v * 10) / 10; renderHome();
+}
+function hasOil() { return OILS.some(function (o) { return oil[o.key] > 0; }); }
 var info = { site: '', model: '', serial: '', hour: '' };   // 現場名・機種・シリアルNO・アワメーター
 function clearInfo() {
   info = { site: '', model: '', serial: '', hour: '' };
@@ -201,6 +215,7 @@ function clearInfo() {
 }
 function laborStep(k, d) { labor[k] = Math.min(20, Math.max(0, Math.round((labor[k] + d) * 2) / 2)); renderHome(); }
 function hasLabor() { return LABOR.some(function (l) { return labor[l.key] > 0; }); }
+function hasAny() { return cart.length || hasLabor() || hasOil(); }
 
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -317,8 +332,12 @@ function renderHome() {
     return '<div class="labor"><div class="n">' + l.name + '</div>' + btn('−', 'laborStep(' + q(l.key) + ',-0.5)', 'gray') +
       '<div class="v">' + labor[l.key] + '<small style="font-size:16px">H</small></div>' + btn('＋', 'laborStep(' + q(l.key) + ',0.5)', 'gray') + '</div>';
   }).join('');
+  $('oilBox').innerHTML = OILS.map(function (o) {
+    return '<div class="labor"><div class="n">' + o.name + '</div>' + btn('−', 'oilStep(' + q(o.key) + ',-1)', 'gray') +
+      '<div class="v" onclick="oilInput(' + q(o.key) + ')" style="cursor:pointer;text-decoration:underline dotted">' + oil[o.key] + '<small style="font-size:16px">ℓ</small></div>' + btn('＋', 'oilStep(' + q(o.key) + ',1)', 'gray') + '</div>';
+  }).join('') + '<div class="empty" style="padding:4px;font-size:13px">数字をタップすると直接入れられます</div>';
   $('btnSame').classList.toggle('hidden', !lastEntry());
-  $('btnSend').disabled = !cart.length && !hasLabor();
+  $('btnSend').disabled = !hasAny();
 }
 
 function pickCust(c) { customer = c; renderHome(); }
@@ -541,7 +560,7 @@ function addToCart() {
 
 /* ---------- 送信 ---------- */
 function payload() {
-  return { name: name_, customer: customer, memo: '', location: location_, text: cart.map(lineText).join('\n'), labor: { koutin: labor.koutin, shutcho: labor.shutcho },
+  return { name: name_, customer: customer, memo: '', location: location_, text: cart.map(lineText).join('\n'), labor: { koutin: labor.koutin, shutcho: labor.shutcho }, oil: { '10': oil['10'], '46': oil['46'] },
     site: info.site.trim(), model: info.model.trim(), serial: info.serial.trim(), hour: info.hour.trim() };
 }
 
@@ -549,7 +568,7 @@ function check() {
   msg('');
   if (!name_) { askName(); if (!name_) return; }
   if (!customer) { msg('お客様を選んでください'); return; }
-  if (!cart.length && !hasLabor()) return;
+  if (!hasAny()) return;
   $('btnSend').disabled = true;
   google.script.run.withSuccessHandler(function (r) {
     $('btnSend').disabled = false;
@@ -565,6 +584,11 @@ function check() {
       h += '<tr><td>' + esc(nm(it.id)) + '</td><td class="num">' + it.use + it.unit + '</td><td class="num' + (it.after < 0 ? ' warn' : '') + '">' + it.after + it.unit + (it.after < 0 ? '⚠' : '') + '</td></tr>';
     });
     h += '</table>';
+    if (hasOil()) {
+      h += '<h2>作動油</h2><table>' + OILS.filter(function (o) { return oil[o.key] > 0; }).map(function (o) {
+        return '<tr><td>' + o.name + '</td><td class="num"><b>' + oil[o.key] + 'ℓ</b></td></tr>';
+      }).join('') + '</table>';
+    }
     if (hasLabor()) {
       h += '<h2>作業時間</h2><table>' + LABOR.filter(function (l) { return labor[l.key] > 0; }).map(function (l) {
         return '<tr><td>' + l.name + '</td><td class="num"><b>' + labor[l.key] + 'H</b></td></tr>';
@@ -581,7 +605,7 @@ function check() {
 function send() {
   $('btnGo').disabled = true;
   google.script.run.withSuccessHandler(function (r) {
-    cart = []; labor = { koutin: 0, shutcho: 0 }; clearInfo();
+    cart = []; labor = { koutin: 0, shutcho: 0 }; oil = { '10': 0, '46': 0 }; clearInfo();
     if (D.customers.indexOf(customer) < 0) D.customers.unshift(customer);
     showHome();
     msg('✔ 送信しました（' + r.count + '行）在庫帳も更新済み', true);
