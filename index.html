@@ -244,6 +244,7 @@ function buildFits(items, types) {
     var id = String(r[0]), name = String(r[1] || r[0]), cat = nkey(r[2]);
     NAME[id] = name;
     if (types.indexOf(cat) >= 0) return;                       // ホース
+    if (cat === 'スプリング' || /^M?SPRING\d/.test(id)) return;  // スプリング（口金ではない）
     if (types.some(function (t) { return new RegExp('^' + t + '(\\d{2})?\\d{2}$').test(id); })) return;
     var key = nkey(name);
     var m = cat.match(/^(\d*[A-Z]+)(\d{2})$/) || key.match(/^(\d*[A-Z]{2})(\d{2})/);
@@ -316,16 +317,19 @@ function qty(i, d) {
 }
 function addSame() { var e = lastEntry(); if (e) { e = JSON.parse(JSON.stringify(e)); e.qty = 1; cart.push(e); renderHome(); } }
 
+function springName(sp) { return sp === 'M' ? '密着スプリング付き' : sp === 'S' ? 'スプリング付き' : ''; }
 function label(e) {
-  return e.type + (e.pressure || '') + '-' + e.size + ' ×' + e.length + ' ' + (e.fitA ? nm(e.fitA) : '?') + '/' + (e.fitB ? nm(e.fitB) : '?');
+  return e.type + (e.pressure || '') + '-' + e.size + ' ×' + e.length + ' ' + (e.fitA ? nm(e.fitA) : '?') + '/' + (e.fitB ? nm(e.fitB) : '?') +
+    (e.spring ? ' ' + springName(e.spring) : '');
 }
 function lineText(e) {
-  return e.type + (e.pressure || '') + '-' + e.size + '*' + e.length + ' ' + e.fitA + '/' + e.fitB + ' ' + e.qty;
+  return e.type + (e.pressure || '') + '-' + e.size + '*' + e.length + ' ' + e.fitA + '/' + e.fitB +
+    (e.spring ? ' ' + springName(e.spring) : '') + ' ' + e.qty;
 }
 
 /* ---------- ホース追加ウィザード ---------- */
 function startWizard() {
-  w = { type: '', pressure: null, size: '', length: '', fitA: '', fitB: '', qty: 1, series: '', fq: '', fsub: '', allSz: false };
+  w = { type: '', pressure: null, size: '', length: '', fitA: '', fitB: '', spring: '', qty: 1, series: '', fq: '', fsub: '', allSz: false };
   stepStack = [];
   $('home').classList.add('hidden'); $('wiz').classList.remove('hidden');
   go(stepType);
@@ -343,7 +347,8 @@ function bar(cur) {
     w.size ? '-' + w.size : '<span class="q">-サイズ</span>',
     w.length ? ' ×' + w.length : '<span class="q"> ×長さ</span>',
     w.fitA ? ' ' + esc(nm(w.fitA)) : '<span class="q"> 口金A</span>',
-    w.fitB ? '/' + esc(nm(w.fitB)) : '<span class="q">/口金B</span>'
+    w.fitB ? '/' + esc(nm(w.fitB)) : '<span class="q">/口金B</span>',
+    w.spring ? ' ' + springName(w.spring) : ''
   ];
   $('wbar').innerHTML = parts.join('') + '<div style="font-size:15px;color:#1f3a5f;margin-top:4px">' + cur + '</div>';
 }
@@ -405,7 +410,15 @@ function fitReset() { w.series = ''; w.fq = ''; w.fsub = ''; w.allSz = false; }
 function setFitA(c) { w.fitA = c; remember(c); go(stepFitB); }
 
 function stepFitB() { fitReset(); fitPicker('口金B（2つ目）', 'setFitB'); }
-function setFitB(c) { w.fitB = c; remember(c); go(stepQty); }
+function setFitB(c) { w.fitB = c; remember(c); go(stepSpring); }
+function stepSpring() {
+  bar('スプリング');
+  $('wbody').innerHTML =
+    btn('スプリングなし', 'setSpring(\'\')', 'gray wide') +
+    btn('スプリング付き<br><small style="font-weight:normal;font-size:14px">（ホースの長さの半分）</small>', 'setSpring(\'S\')', 'wide') +
+    btn('密着スプリング付き<br><small style="font-weight:normal;font-size:14px">（ホースの長さ全部）</small>', 'setSpring(\'M\')', 'wide');
+}
+function setSpring(sp) { w.spring = sp; go(stepQty); }
 
 function remember(c) {
   var r = ls('genba_recent') || [];
@@ -505,7 +518,7 @@ function stepQty() {
 function wq(d) { w.qty = Math.max(1, w.qty + d); $('qv').innerHTML = w.qty + ' <small>本</small>'; }
 
 function addToCart() {
-  var e = { type: w.type, pressure: w.pressure || '', size: w.size, length: w.length, fitA: w.fitA, fitB: w.fitB, qty: w.qty };
+  var e = { type: w.type, pressure: w.pressure || '', size: w.size, length: w.length, fitA: w.fitA, fitB: w.fitB, spring: w.spring || '', qty: w.qty };
   cart.push(e);
   ls('genba_last', e); D.last = e;
   showHome();
